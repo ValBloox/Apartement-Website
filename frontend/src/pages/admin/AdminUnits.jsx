@@ -7,9 +7,10 @@ const empty = {
   bedrooms: 1, bathrooms: 1, sqm: 30, floor: 1,
   price: 5000000, price_label: "Rp 5.000.000",
   description: "", short_desc: "",
-  image: "", gallery: "", amenities: "", features: "",
+  image: "", gallery: "", captions: "", amenities: "", features: "",
   floor_plan: "", is_booked: false,
   discount_6m: 5, discount_12m: 10,
+  address: "PIK2, Penjaringan, Jakarta Utara", map_url: "",
 };
 
 const TYPES = ["Studio", "1BR", "2BR", "3BR", "Penthouse"];
@@ -39,6 +40,7 @@ export default function AdminUnits() {
         ...empty,
         ...unit,
         gallery: (unit.gallery || []).join("\n"),
+        captions: (unit.captions || []).join("\n"),
         amenities: (unit.amenities || []).join(", "),
         features: (unit.features || []).join(", "),
       });
@@ -74,6 +76,7 @@ export default function AdminUnits() {
       discount_6m: Number(form.discount_6m),
       discount_12m: Number(form.discount_12m),
       gallery: (form.gallery || "").split("\n").map((s) => s.trim()).filter(Boolean),
+      captions: (form.captions || "").split("\n").map((s) => s.trim()).filter(Boolean),
       amenities: (form.amenities || "").split(",").map((s) => s.trim()).filter(Boolean),
       features: (form.features || "").split(",").map((s) => s.trim()).filter(Boolean),
     };
@@ -174,6 +177,12 @@ export default function AdminUnits() {
                 <label className="small-caps text-foreground/60 mb-1.5 block">Gallery (1 URL per baris)</label>
                 <textarea value={form.gallery} onChange={change("gallery")} rows={3} className="w-full bg-transparent border border-foreground/20 px-3.5 py-2.5 focus:border-gold outline-none" placeholder="https://...\nhttps://..." />
               </div>
+              <div className="md:col-span-2">
+                <label className="small-caps text-foreground/60 mb-1.5 block">Caption per Foto (1 per baris, urutan sama dengan Gallery)</label>
+                <textarea value={form.captions} onChange={change("captions")} rows={3} className="w-full bg-transparent border border-foreground/20 px-3.5 py-2.5 focus:border-gold outline-none" placeholder={"Living Room\nKamar Tidur Utama\nKamar Mandi"} />
+              </div>
+              <Field label="Alamat" v={form.address} on={change("address")} placeholder="PIK2, Penjaringan, Jakarta Utara" className="md:col-span-2" />
+              <Field label="Google Maps URL (opsional)" v={form.map_url} on={change("map_url")} placeholder="https://maps.app.goo.gl/..." className="md:col-span-2" />
               <Field label="Tagline Singkat" v={form.short_desc} on={change("short_desc")} placeholder="City view · Fully furnished · Free parking" className="md:col-span-2" />
               <div className="md:col-span-2">
                 <label className="small-caps text-foreground/60 mb-1.5 block">Deskripsi</label>

@@ -56,3 +56,18 @@ body. WhatsApp deep-linked booking flow + admin booking-status toggle.
 - Filter by price range / floor / amenities
 - Save to favorites (localStorage)
 - Booking calendar (move from WhatsApp-only)
+
+## Iteration 2 (2026-02-03)
+- Lead capture modal (Nama/HP/Email/Pesan) → POST /api/leads → submit then redirect to WA
+- Resend email notification on every new lead → admin@pik2residence-notify
+- Admin Dashboard: tabs (Status Booking · Kelola Unit · Lead Inbox)
+- Admin CRUD unit (POST/PUT/DELETE /api/admin/units), form with all fields incl. discount %
+- Lead Inbox with status (new/contacted/closed), in-place WA chat link, delete
+- Rent calculator (3/6/12 bulan dengan diskon configurable per unit) — visible on landing card + detail page
+- Backend: 17/17 iter1 tests still pass; iter2 test suite written (`/app/backend/tests/test_pik2_iter2.py`)
+
+## Iteration 3 (2026-02-03)
+- Unit address field + "Buka di Google Maps" button on detail page (auto-search by name+address)
+- Per-photo captions (e.g. Living Room, Kamar Tidur, Dapur) overlay on gallery main image + thumbnails
+- Admin form: address + map_url + captions textarea (1 caption per baris urut sesuai gallery)
+- Backfill migration: existing units auto-get default address + 3 generic captions

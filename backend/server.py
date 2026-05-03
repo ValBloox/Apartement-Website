@@ -114,6 +114,9 @@ class Unit(BaseModel):
     discount_6m: int = 5    # percent
     discount_12m: int = 10  # percent
     order: int = 0
+    address: str = "PIK2, Penjaringan, Jakarta Utara"
+    map_url: str = ""
+    captions: List[str] = []  # caption per gallery image
 
 class UnitIn(BaseModel):
     name: str
@@ -129,12 +132,15 @@ class UnitIn(BaseModel):
     short_desc: str = ""
     image: str
     gallery: List[str] = []
+    captions: List[str] = []
     amenities: List[str] = []
     features: List[str] = []
     floor_plan: str = ""
     is_booked: bool = False
     discount_6m: int = 5
     discount_12m: int = 10
+    address: str = "PIK2, Penjaringan, Jakarta Utara"
+    map_url: str = ""
 
 class ToggleIn(BaseModel):
     is_booked: bool
@@ -538,6 +544,22 @@ async def seed_units():
             {"discount_6m": {"$exists": False}},
             {"$set": {"discount_6m": 5, "discount_12m": 10}},
         )
+        # Backfill address + captions
+        default_captions = ["Living Room", "Kamar Tidur", "Dapur"]
+        async for u in db.units.find({"$or": [
+            {"address": {"$exists": False}},
+            {"captions": {"$exists": False}},
+        ]}, {"_id": 0, "slug": 1, "gallery": 1}):
+            gallery = u.get("gallery", [])
+            caps = default_captions[: len(gallery)] if gallery else []
+            await db.units.update_one(
+                {"slug": u["slug"]},
+                {"$set": {
+                    "address": "PIK2, Penjaringan, Jakarta Utara",
+                    "map_url": "",
+                    "captions": caps,
+                }},
+            )
 
 @app.on_event("startup")
 async def on_startup():

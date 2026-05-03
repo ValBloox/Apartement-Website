@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, BedDouble, Bath, Maximize2, Building2, Check } from "lucide-react";
+import { ArrowLeft, BedDouble, Bath, Maximize2, Building2, Check, MapPin, ExternalLink } from "lucide-react";
 import api from "@/lib/api";
 import { DEFAULT_WA, buildWaUrl, unitInquiryText } from "@/lib/whatsapp";
 import Navbar from "@/components/Navbar";
@@ -57,6 +57,12 @@ export default function UnitDetail() {
   }
 
   const gallery = unit.gallery && unit.gallery.length ? unit.gallery : [unit.image];
+  const captions = unit.captions || [];
+  const activeCaption = captions[activeImg] || "";
+  const address = unit.address || "PIK2, Penjaringan, Jakarta Utara";
+  const mapsUrl = unit.map_url
+    ? unit.map_url
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address + " " + unit.name)}`;
 
   const onLeadSuccess = () => {
     const text = intent === "survey"
@@ -78,19 +84,29 @@ export default function UnitDetail() {
           </Link>
         </div>
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 mt-6 grid md:grid-cols-3 gap-3 md:gap-4">
-          <div className="md:col-span-2 aspect-[4/3] overflow-hidden bg-muted">
+          <div className="md:col-span-2 relative aspect-[4/3] overflow-hidden bg-muted">
             <img src={gallery[activeImg]} alt={unit.name} className="w-full h-full object-cover" />
+            {activeCaption && (
+              <div data-testid="gallery-caption" className="absolute bottom-4 left-4 bg-ink/85 text-white px-4 py-2 small-caps backdrop-blur-sm">
+                <span className="text-gold mr-2">·</span>{activeCaption}
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-3 md:grid-cols-1 gap-3 md:gap-4">
             {gallery.slice(0, 3).map((src, i) => (
               <button
                 key={src + i}
                 onClick={() => setActiveImg(i)}
-                className={`aspect-square overflow-hidden border-2 transition-all ${
+                className={`relative aspect-square overflow-hidden border-2 transition-all ${
                   activeImg === i ? "border-gold" : "border-transparent opacity-70 hover:opacity-100"
                 }`}
               >
                 <img src={src} alt={`thumb ${i}`} className="w-full h-full object-cover" />
+                {captions[i] && (
+                  <span className="absolute bottom-1 left-1 right-1 bg-ink/80 text-white text-[10px] tracking-widest uppercase px-2 py-1 truncate">
+                    {captions[i]}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -103,6 +119,24 @@ export default function UnitDetail() {
             <p className="small-caps text-gold mb-3">{unit.tower}</p>
             <h1 className="font-serif text-5xl md:text-6xl tracking-tight leading-[1.05]">{unit.name}</h1>
             <div className="mt-4 h-px w-24 bg-gold" />
+
+            {/* Address + Maps */}
+            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-foreground/70">
+              <span className="inline-flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-gold" strokeWidth={1.5} />
+                {address}
+              </span>
+              <a
+                data-testid="unit-maps-link"
+                href={mapsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 small-caps text-gold hover:text-foreground transition-colors"
+              >
+                Buka di Google Maps <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
+
             <p className="mt-8 text-foreground/75 leading-relaxed text-lg max-w-2xl">{unit.description}</p>
 
             <h3 className="font-serif text-3xl mt-14 mb-6">Unit Specifications</h3>
