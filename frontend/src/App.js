@@ -7,6 +7,7 @@ import UnitDetail from "@/pages/UnitDetail";
 import AdminLogin from "@/pages/AdminLogin";
 import AdminDashboard from "@/pages/AdminDashboard";
 import { Toaster } from "@/components/ui/sonner";
+import CreditBadge from "@/components/CreditBadge";
 
 function App() {
   return (
@@ -19,6 +20,7 @@ function App() {
             <Route path="/admin/login" element={<AdminLogin />} />
             <Route path="/admin" element={<AdminDashboard />} />
           </Routes>
+          <CreditBadge />
           <Toaster />
         </BrowserRouter>
       </AuthProvider>
