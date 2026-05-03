@@ -3,7 +3,6 @@ import api from "@/lib/api";
 import { DEFAULT_WA } from "@/lib/whatsapp";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import FloatingWhatsApp from "@/components/FloatingWhatsApp";
 import Hero from "@/sections/Hero";
 import TrustBar from "@/sections/TrustBar";
 import UnitGrid from "@/sections/UnitGrid";
@@ -49,7 +48,6 @@ export default function Landing() {
       <Testimonials />
       <CTABanner whatsapp={whatsapp} />
       <Footer whatsapp={whatsapp} />
-      <FloatingWhatsApp whatsapp={whatsapp} />
     </div>
   );
 }

@@ -53,7 +53,7 @@ export default function UnitGrid({ units, whatsapp }) {
         {/* Grid */}
         <div data-testid="unit-grid" className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
           {filtered.map((u) => (
-            <UnitCard key={u.id} unit={u} whatsapp={whatsapp} />
+            <UnitCard key={u.id} unit={u} />
           ))}
         </div>
 

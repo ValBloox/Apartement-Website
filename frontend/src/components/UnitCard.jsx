@@ -1,20 +1,11 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Lock, BedDouble, Maximize2, Building2, Calculator } from "lucide-react";
-import { buildWaUrl, unitInquiryText } from "@/lib/whatsapp";
-import LeadModal from "./LeadModal";
+import { Lock, BedDouble, Maximize2, Building2, Calculator, ArrowRight } from "lucide-react";
+import { useState } from "react";
 import RentCalculator from "./RentCalculator";
 
-export default function UnitCard({ unit, whatsapp }) {
+export default function UnitCard({ unit }) {
   const booked = unit.is_booked;
-  const [leadOpen, setLeadOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
-
-  const onLeadSuccess = () => {
-    const url = buildWaUrl(whatsapp, unitInquiryText(unit.name));
-    window.open(url, "_blank", "noopener,noreferrer");
-    setLeadOpen(false);
-  };
 
   return (
     <article
@@ -91,23 +82,19 @@ export default function UnitCard({ unit, whatsapp }) {
               Unit Tidak Tersedia
             </button>
           ) : (
-            <button
-              data-testid={`unit-cta-wa-${unit.slug}`}
-              onClick={() => setLeadOpen(true)}
-              className="block w-full small-caps bg-foreground text-background px-4 py-3 hover:bg-gold hover:text-ink transition-colors"
+            <Link
+              data-testid={`unit-cta-view-${unit.slug}`}
+              to={`/unit/${unit.slug}`}
+              className="block text-center w-full small-caps bg-foreground text-background px-4 py-3 hover:bg-gold hover:text-ink transition-colors group/btn"
             >
-              Book Sekarang via WhatsApp
-            </button>
+              <span className="inline-flex items-center justify-center gap-2">
+                Lihat Unit
+                <ArrowRight className="h-4 w-4 transition-transform group-hover/btn:translate-x-1" />
+              </span>
+            </Link>
           )}
         </div>
       </div>
-
-      <LeadModal
-        open={leadOpen}
-        onClose={() => setLeadOpen(false)}
-        unit={unit}
-        onSuccess={onLeadSuccess}
-      />
     </article>
   );
 }
