@@ -65,6 +65,21 @@
   }
   ::selection { background: #C9A84C; color: #0D0D0D; }
   h1, h2, h3, h4, h5 { font-family: "Cormorant Garamond", "Playfair Display", serif; letter-spacing: -0.01em; }
+
+  /* Hide Emergent badge */
+  #emergent-badge,
+  a[href*="emergent.sh"][id*="badge"],
+  a[id="emergent-badge"] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    position: fixed !important;
+    width: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+    z-index: -1 !important;
+  }
 }
 
 /* Luxury utilities */
