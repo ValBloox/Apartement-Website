@@ -1,15 +1,26 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Lock, BedDouble, Maximize2, Building2 } from "lucide-react";
+import { Lock, BedDouble, Maximize2, Building2, Calculator } from "lucide-react";
 import { buildWaUrl, unitInquiryText } from "@/lib/whatsapp";
+import LeadModal from "./LeadModal";
+import RentCalculator from "./RentCalculator";
 
 export default function UnitCard({ unit, whatsapp }) {
   const booked = unit.is_booked;
+  const [leadOpen, setLeadOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
+
+  const onLeadSuccess = () => {
+    const url = buildWaUrl(whatsapp, unitInquiryText(unit.name));
+    window.open(url, "_blank", "noopener,noreferrer");
+    setLeadOpen(false);
+  };
+
   return (
     <article
       data-testid={`unit-card-${unit.slug}`}
       className="group relative flex flex-col bg-card border border-foreground/10 hover:border-gold/60 transition-all duration-500 hover:-translate-y-1 hover:shadow-[0_30px_80px_-30px_rgba(201,168,76,0.35)]"
     >
-      {/* Photo */}
       <Link to={`/unit/${unit.slug}`} className="relative block overflow-hidden">
         <div className="aspect-[4/3] w-full overflow-hidden bg-muted">
           <img
@@ -19,15 +30,11 @@ export default function UnitCard({ unit, whatsapp }) {
             loading="lazy"
           />
         </div>
-
-        {/* Badge */}
         {booked ? (
           <span className="absolute top-4 left-4 small-caps bg-ink text-white px-3 py-1.5">SUDAH DI BOOK</span>
         ) : (
           <span className="absolute top-4 left-4 small-caps bg-gold text-ink px-3 py-1.5">TERSEDIA</span>
         )}
-
-        {/* Booked overlay */}
         {booked && (
           <div className="absolute inset-0 bg-ink/60 flex items-center justify-center">
             <div className="flex flex-col items-center gap-2 text-white">
@@ -38,12 +45,9 @@ export default function UnitCard({ unit, whatsapp }) {
         )}
       </Link>
 
-      {/* Body */}
       <div className="flex flex-col gap-4 p-6 pt-5 flex-1">
         <Link to={`/unit/${unit.slug}`} className="block">
-          <h3 className="font-serif text-2xl leading-tight hover:text-gold transition-colors">
-            {unit.name}
-          </h3>
+          <h3 className="font-serif text-2xl leading-tight hover:text-gold transition-colors">{unit.name}</h3>
         </Link>
 
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-foreground/70 text-sm">
@@ -52,9 +56,28 @@ export default function UnitCard({ unit, whatsapp }) {
           <li className="inline-flex items-center gap-1.5"><Building2 className="h-4 w-4 text-gold" strokeWidth={1.4} /> Lantai {unit.floor}</li>
         </ul>
 
-        <p className="font-serif text-2xl text-gold">
-          {unit.price_label} <span className="text-sm text-foreground/50 font-sans">/ bulan</span>
-        </p>
+        <div className="flex items-center justify-between">
+          <p className="font-serif text-2xl text-gold">
+            {unit.price_label} <span className="text-sm text-foreground/50 font-sans">/ bulan</span>
+          </p>
+          {!booked && (
+            <button
+              data-testid={`unit-calc-${unit.slug}`}
+              onClick={() => setCalcOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 small-caps text-foreground/60 hover:text-gold transition-colors"
+              aria-label="Buka kalkulator"
+            >
+              <Calculator className="h-4 w-4" strokeWidth={1.5} />
+              Hitung
+            </button>
+          )}
+        </div>
+
+        {calcOpen && !booked && (
+          <div className="-mx-2">
+            <RentCalculator unit={unit} compact />
+          </div>
+        )}
 
         <p className="text-sm text-foreground/60 line-clamp-2">{unit.short_desc}</p>
 
@@ -68,18 +91,23 @@ export default function UnitCard({ unit, whatsapp }) {
               Unit Tidak Tersedia
             </button>
           ) : (
-            <a
+            <button
               data-testid={`unit-cta-wa-${unit.slug}`}
-              href={buildWaUrl(whatsapp, unitInquiryText(unit.name))}
-              target="_blank"
-              rel="noreferrer"
-              className="block text-center w-full small-caps bg-foreground text-background px-4 py-3 hover:bg-gold hover:text-ink transition-colors"
+              onClick={() => setLeadOpen(true)}
+              className="block w-full small-caps bg-foreground text-background px-4 py-3 hover:bg-gold hover:text-ink transition-colors"
             >
               Book Sekarang via WhatsApp
-            </a>
+            </button>
           )}
         </div>
       </div>
+
+      <LeadModal
+        open={leadOpen}
+        onClose={() => setLeadOpen(false)}
+        unit={unit}
+        onSuccess={onLeadSuccess}
+      />
     </article>
   );
 }

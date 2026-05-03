@@ -6,6 +6,8 @@ import { DEFAULT_WA, buildWaUrl, unitInquiryText } from "@/lib/whatsapp";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import FloatingWhatsApp from "@/components/FloatingWhatsApp";
+import LeadModal from "@/components/LeadModal";
+import RentCalculator from "@/components/RentCalculator";
 
 export default function UnitDetail() {
   const { slug } = useParams();
@@ -13,6 +15,8 @@ export default function UnitDetail() {
   const [whatsapp, setWhatsapp] = useState(DEFAULT_WA);
   const [loading, setLoading] = useState(true);
   const [activeImg, setActiveImg] = useState(0);
+  const [leadOpen, setLeadOpen] = useState(false);
+  const [intent, setIntent] = useState("book"); // book | survey
 
   useEffect(() => {
     (async () => {
@@ -54,11 +58,19 @@ export default function UnitDetail() {
 
   const gallery = unit.gallery && unit.gallery.length ? unit.gallery : [unit.image];
 
+  const onLeadSuccess = () => {
+    const text = intent === "survey"
+      ? `Halo, saya ingin menjadwalkan survey untuk ${unit.name}.`
+      : unitInquiryText(unit.name);
+    const url = buildWaUrl(whatsapp, text);
+    window.open(url, "_blank", "noopener,noreferrer");
+    setLeadOpen(false);
+  };
+
   return (
     <div data-testid="unit-detail-page" className="min-h-screen flex flex-col">
       <Navbar whatsapp={whatsapp} />
 
-      {/* Gallery */}
       <section className="pt-[72px] bg-background">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 pt-10">
           <Link to="/" className="small-caps text-foreground/60 hover:text-gold inline-flex items-center gap-2">
@@ -85,7 +97,6 @@ export default function UnitDetail() {
         </div>
       </section>
 
-      {/* Info */}
       <section className="bg-background py-16 md:py-20">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 grid lg:grid-cols-3 gap-10">
           <div className="lg:col-span-2">
@@ -101,9 +112,14 @@ export default function UnitDetail() {
               <Spec Icon={Maximize2} label={`${unit.sqm} m²`} />
               <Spec Icon={Building2} label={`Lantai ${unit.floor}`} />
             </div>
+
+            {!unit.is_booked && (
+              <div className="mt-12 max-w-md">
+                <RentCalculator unit={unit} />
+              </div>
+            )}
           </div>
 
-          {/* Price card */}
           <aside className="lg:sticky lg:top-24 self-start border border-foreground/15 p-7 bg-card">
             <p className="font-serif text-3xl text-gold">
               {unit.price_label} <span className="text-base text-foreground/50 font-sans">/ bulan</span>
@@ -119,36 +135,31 @@ export default function UnitDetail() {
               </ul>
             </div>
             {unit.is_booked ? (
-              <button
-                disabled
-                className="block w-full text-center mt-7 small-caps bg-foreground/10 text-foreground/40 px-5 py-3.5 cursor-not-allowed"
-              >
+              <button disabled className="block w-full text-center mt-7 small-caps bg-foreground/10 text-foreground/40 px-5 py-3.5 cursor-not-allowed">
                 Unit Tidak Tersedia
               </button>
             ) : (
-              <a
-                data-testid="detail-cta-wa"
-                href={buildWaUrl(whatsapp, unitInquiryText(unit.name))}
-                target="_blank"
-                rel="noreferrer"
-                className="block text-center mt-7 small-caps bg-foreground text-background px-5 py-3.5 hover:bg-gold hover:text-ink transition-colors"
-              >
-                Book via WhatsApp
-              </a>
+              <>
+                <button
+                  data-testid="detail-cta-wa"
+                  onClick={() => { setIntent("book"); setLeadOpen(true); }}
+                  className="block w-full text-center mt-7 small-caps bg-foreground text-background px-5 py-3.5 hover:bg-gold hover:text-ink transition-colors"
+                >
+                  Book via WhatsApp
+                </button>
+                <button
+                  data-testid="detail-cta-survey"
+                  onClick={() => { setIntent("survey"); setLeadOpen(true); }}
+                  className="block w-full text-center mt-3 small-caps border border-foreground text-foreground px-5 py-3 hover:bg-foreground hover:text-background transition-colors"
+                >
+                  Jadwalkan Survey
+                </button>
+              </>
             )}
-            <a
-              href={buildWaUrl(whatsapp, `Halo, saya ingin menjadwalkan survey untuk ${unit.name}.`)}
-              target="_blank"
-              rel="noreferrer"
-              className="block text-center mt-3 small-caps border border-foreground text-foreground px-5 py-3 hover:bg-foreground hover:text-background transition-colors"
-            >
-              Jadwalkan Survey
-            </a>
           </aside>
         </div>
       </section>
 
-      {/* Amenities */}
       <section className="bg-ink text-white py-20">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10">
           <h2 className="font-serif text-4xl text-center mb-14">Amenities</h2>
@@ -165,19 +176,13 @@ export default function UnitDetail() {
         </div>
       </section>
 
-      {/* Floor plan */}
       {unit.floor_plan && (
         <section className="bg-background py-20">
           <div className="max-w-[1100px] mx-auto px-6 md:px-10 text-center">
             <p className="small-caps text-gold mb-3">Layout</p>
             <h2 className="font-serif text-4xl mb-10">Denah Unit</h2>
             <div className="border border-foreground/10 p-6 md:p-10 bg-card">
-              <img
-                src={unit.floor_plan}
-                alt="Floor plan"
-                className="w-full max-h-[480px] object-contain mx-auto"
-                style={{ filter: "grayscale(1)" }}
-              />
+              <img src={unit.floor_plan} alt="Floor plan" className="w-full max-h-[480px] object-contain mx-auto" style={{ filter: "grayscale(1)" }} />
             </div>
           </div>
         </section>
@@ -185,6 +190,13 @@ export default function UnitDetail() {
 
       <Footer whatsapp={whatsapp} />
       <FloatingWhatsApp whatsapp={whatsapp} />
+
+      <LeadModal
+        open={leadOpen}
+        onClose={() => setLeadOpen(false)}
+        unit={unit}
+        onSuccess={onLeadSuccess}
+      />
     </div>
   );
 }
