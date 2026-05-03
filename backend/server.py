@@ -1,89 +1,377 @@
-from fastapi import FastAPI, APIRouter
 from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / ".env")
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
+import os
+import uuid
+import logging
+from datetime import datetime, timezone, timedelta
+from typing import List, Optional
+
+import bcrypt
+import jwt
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, Field, EmailStr
+
+# ---------- Setup ----------
+mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db = client[os.environ["DB_NAME"]]
 
-# Create the main app without a prefix
-app = FastAPI()
+JWT_SECRET = os.environ["JWT_SECRET"]
+JWT_ALGO = "HS256"
 
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+app = FastAPI(title="PIK2 Residence API")
+api = APIRouter(prefix="/api")
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("pik2")
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+# ---------- Auth helpers ----------
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode(), hashed.encode())
+    except Exception:
+        return False
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
+def create_access_token(user_id: str, email: str) -> str:
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=12),
+        "type": "access",
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+async def get_current_admin(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=401, detail="Not authorized")
+    return user
+
+# ---------- Models ----------
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserOut(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: str
+
+class Unit(BaseModel):
+    id: str
+    slug: str
+    name: str
+    tower: str
+    type: str  # "Studio" | "1BR" | "2BR" | "3BR" | "Penthouse"
+    bedrooms: int
+    bathrooms: int
+    sqm: int
+    floor: int
+    price: int
+    price_label: str
+    description: str
+    short_desc: str
+    image: str
+    gallery: List[str]
+    amenities: List[str]
+    features: List[str]
+    floor_plan: str
+    is_booked: bool = False
+
+class ToggleIn(BaseModel):
+    is_booked: bool
+
+class ConfigOut(BaseModel):
+    whatsapp: str
+
+# ---------- Routes: Public ----------
+@api.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "PIK2 Residence API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api.get("/config", response_model=ConfigOut)
+async def get_config():
+    return {"whatsapp": os.environ.get("WHATSAPP_NUMBER", "6282117371668")}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api.get("/units", response_model=List[Unit])
+async def list_units():
+    units = await db.units.find({}, {"_id": 0}).sort("order", 1).to_list(100)
+    return units
 
-# Include the router in the main app
-app.include_router(api_router)
+@api.get("/units/{slug}", response_model=Unit)
+async def get_unit(slug: str):
+    unit = await db.units.find_one({"slug": slug}, {"_id": 0})
+    if not unit:
+        raise HTTPException(404, "Unit not found")
+    return unit
+
+# ---------- Routes: Auth ----------
+@api.post("/auth/login", response_model=UserOut)
+async def login(body: LoginIn, response: Response):
+    email = body.email.lower().strip()
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(body.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Email atau password salah")
+    token = create_access_token(user["id"], user["email"])
+    response.set_cookie(
+        key="access_token",
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        max_age=43200,
+        path="/",
+    )
+    return {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]}
+
+@api.post("/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie("access_token", path="/")
+    return {"ok": True}
+
+@api.get("/auth/me", response_model=UserOut)
+async def me(user=Depends(get_current_admin)):
+    return user
+
+# ---------- Routes: Admin ----------
+@api.patch("/admin/units/{slug}/toggle", response_model=Unit)
+async def toggle_unit(slug: str, body: ToggleIn, user=Depends(get_current_admin)):
+    result = await db.units.find_one_and_update(
+        {"slug": slug},
+        {"$set": {"is_booked": body.is_booked, "updated_at": datetime.now(timezone.utc).isoformat()}},
+        return_document=True,
+        projection={"_id": 0},
+    )
+    if not result:
+        raise HTTPException(404, "Unit not found")
+    return result
+
+# ---------- Seed Data ----------
+SEED_UNITS = [
+    {
+        "slug": "manhattan-suite-8a",
+        "name": "The Manhattan Suite — Unit 8A",
+        "tower": "Tower Atlantis",
+        "type": "2BR", "bedrooms": 2, "bathrooms": 2, "sqm": 95, "floor": 12,
+        "price": 8500000, "price_label": "Rp 8.500.000",
+        "short_desc": "City view · Fully furnished · Free parking",
+        "description": "Hunian premium dengan pemandangan kota Jakarta yang spektakuler. Dilengkapi furnitur kelas atas, smart lock, dan akses eksklusif ke fasilitas tower.",
+        "image": "https://images.unsplash.com/photo-1638454795595-0a0abf68614d?w=1600&q=80",
+        "gallery": [
+            "https://images.unsplash.com/photo-1638454795595-0a0abf68614d?w=1600&q=80",
+            "https://images.unsplash.com/photo-1638454668466-e8dbd5462f20?w=1600&q=80",
+            "https://images.unsplash.com/photo-1715985160053-d339e8b6eb94?w=1600&q=80",
+        ],
+        "amenities": ["Smart Lock", "Infinity Pool Access", "Premium Furniture", "City View", "Bath Room", "Smart Parking"],
+        "features": ["High Floor", "City View", "Fully Furnished"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": False, "order": 1,
+    },
+    {
+        "slug": "manhattan-suite-8b",
+        "name": "The Manhattan Suite — Unit 8B", "tower": "Tower Atlantis",
+        "type": "2BR", "bedrooms": 2, "bathrooms": 2, "sqm": 96, "floor": 12,
+        "price": 8500000, "price_label": "Rp 8.500.000",
+        "short_desc": "Skyline view · Smart home · Premium kitchen",
+        "description": "Apartemen mewah dengan tata letak terbuka, jendela floor-to-ceiling, dan dapur premium yang siap memanjakan setiap momen.",
+        "image": "https://images.unsplash.com/photo-1715985160053-d339e8b6eb94?w=1600&q=80",
+        "gallery": [
+            "https://images.unsplash.com/photo-1715985160053-d339e8b6eb94?w=1600&q=80",
+            "https://images.unsplash.com/photo-1638454795595-0a0abf68614d?w=1600&q=80",
+        ],
+        "amenities": ["Smart Lock", "Sky Lounge", "Premium Furniture", "Skyline View", "Walk-in Closet"],
+        "features": ["High Floor", "Skyline View", "Smart Home"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": True, "order": 2,
+    },
+    {
+        "slug": "manhattan-suite-8c",
+        "name": "The Manhattan Suite — Unit 8C", "tower": "Tower Atlantis",
+        "type": "2BR", "bedrooms": 2, "bathrooms": 2, "sqm": 95, "floor": 12,
+        "price": 8500000, "price_label": "Rp 8.500.000",
+        "short_desc": "Garden view · Working space · Fully furnished",
+        "description": "Hunian dengan suasana tenang menghadap taman tropis. Dilengkapi area kerja, dapur premium, dan dua kamar tidur ber-AC.",
+        "image": "https://images.unsplash.com/photo-1638454668466-e8dbd5462f20?w=1600&q=80",
+        "gallery": [
+            "https://images.unsplash.com/photo-1638454668466-e8dbd5462f20?w=1600&q=80",
+            "https://images.unsplash.com/photo-1720970228640-ac22842d782a?w=1600&q=80",
+        ],
+        "amenities": ["Smart Lock", "Garden View", "Premium Furniture", "Working Desk", "Fast Wi-Fi"],
+        "features": ["Garden View", "Working Space", "Fully Furnished"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": False, "order": 3,
+    },
+    {
+        "slug": "atlantis-studio-5a",
+        "name": "Atlantis Studio — Unit 5A", "tower": "Tower Atlantis",
+        "type": "Studio", "bedrooms": 1, "bathrooms": 1, "sqm": 32, "floor": 5,
+        "price": 5500000, "price_label": "Rp 5.500.000",
+        "short_desc": "Cozy studio · City view · Fully furnished",
+        "description": "Studio elegan dengan tata letak efisien. Ideal untuk profesional muda yang mencari kenyamanan di tengah PIK2.",
+        "image": "https://images.unsplash.com/photo-1720970228640-ac22842d782a?w=1600&q=80",
+        "gallery": ["https://images.unsplash.com/photo-1720970228640-ac22842d782a?w=1600&q=80"],
+        "amenities": ["Smart Lock", "Pool Access", "Premium Furniture", "City View"],
+        "features": ["Smart Layout", "City View", "Fully Furnished"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": False, "order": 4,
+    },
+    {
+        "slug": "atlantis-1br-7b",
+        "name": "Atlantis Loft — Unit 7B", "tower": "Tower Atlantis",
+        "type": "1BR", "bedrooms": 1, "bathrooms": 1, "sqm": 45, "floor": 7,
+        "price": 6800000, "price_label": "Rp 6.800.000",
+        "short_desc": "Loft style · Sky view · Smart home",
+        "description": "Hunian loft dengan langit-langit tinggi dan jendela besar. Sentuhan industrial-luxury yang menenangkan.",
+        "image": "https://images.unsplash.com/photo-1769690399055-6cac5380d470?w=1600&q=80",
+        "gallery": ["https://images.unsplash.com/photo-1769690399055-6cac5380d470?w=1600&q=80"],
+        "amenities": ["Smart Lock", "Pool Access", "High Ceiling", "Sky View"],
+        "features": ["Loft Style", "Sky View", "Smart Home"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": False, "order": 5,
+    },
+    {
+        "slug": "atlantis-1br-9c",
+        "name": "Atlantis Suite — Unit 9C", "tower": "Tower Atlantis",
+        "type": "1BR", "bedrooms": 1, "bathrooms": 1, "sqm": 48, "floor": 9,
+        "price": 7200000, "price_label": "Rp 7.200.000",
+        "short_desc": "Premium 1BR · Pool view · Workspace",
+        "description": "Apartemen 1BR dengan pemandangan kolam renang dan area workspace yang luas. Cocok untuk hunian sekaligus bekerja dari rumah.",
+        "image": "https://images.unsplash.com/photo-1774175927628-40e82ee8fe13?w=1600&q=80",
+        "gallery": ["https://images.unsplash.com/photo-1774175927628-40e82ee8fe13?w=1600&q=80"],
+        "amenities": ["Smart Lock", "Pool View", "Workspace", "Premium Furniture"],
+        "features": ["Pool View", "Workspace", "Fully Furnished"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": True, "order": 6,
+    },
+    {
+        "slug": "manhattan-3br-15a",
+        "name": "Manhattan Grand — Unit 15A", "tower": "Tower Manhattan",
+        "type": "3BR", "bedrooms": 3, "bathrooms": 3, "sqm": 130, "floor": 15,
+        "price": 14500000, "price_label": "Rp 14.500.000",
+        "short_desc": "3 kamar · Sky lounge · Family living",
+        "description": "Hunian keluarga premium dengan tiga kamar tidur, ruang keluarga lapang, dan akses ke sky lounge eksklusif.",
+        "image": "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=1600&q=80",
+        "gallery": ["https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=1600&q=80"],
+        "amenities": ["Smart Lock", "Sky Lounge", "3 Bedrooms", "Family Room", "Maid Room"],
+        "features": ["Family Friendly", "Sky Lounge", "Spacious Living"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": False, "order": 7,
+    },
+    {
+        "slug": "manhattan-3br-18b",
+        "name": "Manhattan Crown — Unit 18B", "tower": "Tower Manhattan",
+        "type": "3BR", "bedrooms": 3, "bathrooms": 3, "sqm": 135, "floor": 18,
+        "price": 15800000, "price_label": "Rp 15.800.000",
+        "short_desc": "Top floor · Panoramic view · Premium",
+        "description": "Hunian premium di lantai atas dengan pemandangan panoramik PIK2 dan laut. Dirancang untuk pengalaman luxury living tertinggi.",
+        "image": "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1600&q=80",
+        "gallery": ["https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1600&q=80"],
+        "amenities": ["Smart Lock", "Panoramic View", "Sky Lounge", "Wine Cellar", "Walk-in Closet"],
+        "features": ["Top Floor", "Panoramic View", "Premium"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": False, "order": 8,
+    },
+    {
+        "slug": "atlantis-2br-11d",
+        "name": "Atlantis Twin — Unit 11D", "tower": "Tower Atlantis",
+        "type": "2BR", "bedrooms": 2, "bathrooms": 2, "sqm": 78, "floor": 11,
+        "price": 9200000, "price_label": "Rp 9.200.000",
+        "short_desc": "Twin bedroom · Sea view · Premium",
+        "description": "Apartemen 2BR dengan dua kamar setara, ideal untuk roommate atau small family. Pemandangan laut PIK2 yang menenangkan.",
+        "image": "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=1600&q=80",
+        "gallery": ["https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=1600&q=80"],
+        "amenities": ["Smart Lock", "Sea View", "Twin Bedroom", "Premium Furniture"],
+        "features": ["Sea View", "Twin Bedroom", "Fully Furnished"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": False, "order": 9,
+    },
+    {
+        "slug": "manhattan-penthouse-22a",
+        "name": "Manhattan Penthouse — Unit 22A", "tower": "Tower Manhattan",
+        "type": "Penthouse", "bedrooms": 4, "bathrooms": 4, "sqm": 220, "floor": 22,
+        "price": 28000000, "price_label": "Rp 28.000.000",
+        "short_desc": "Penthouse · Private terrace · Ultra luxury",
+        "description": "Penthouse paling eksklusif di PIK2 dengan teras pribadi, jacuzzi outdoor, dan pemandangan 360° kota Jakarta dan laut.",
+        "image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=1600&q=80",
+        "gallery": ["https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=1600&q=80"],
+        "amenities": ["Private Terrace", "Outdoor Jacuzzi", "Wine Cellar", "Maid Room", "Private Lift"],
+        "features": ["Penthouse", "Private Terrace", "Ultra Luxury"],
+        "floor_plan": "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=1200&q=80",
+        "is_booked": False, "order": 10,
+    },
+]
+
+async def seed_admin():
+    email = os.environ.get("ADMIN_EMAIL", "admin@pik2residence.com").lower()
+    password = os.environ.get("ADMIN_PASSWORD", "admin123")
+    existing = await db.users.find_one({"email": email})
+    if not existing:
+        await db.users.insert_one({
+            "id": str(uuid.uuid4()),
+            "email": email,
+            "name": "PIK2 Admin",
+            "role": "admin",
+            "password_hash": hash_password(password),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        logger.info(f"Admin seeded: {email}")
+    elif not verify_password(password, existing["password_hash"]):
+        await db.users.update_one(
+            {"email": email},
+            {"$set": {"password_hash": hash_password(password)}},
+        )
+        logger.info("Admin password updated from env")
+
+async def seed_units():
+    count = await db.units.count_documents({})
+    if count == 0:
+        docs = []
+        for u in SEED_UNITS:
+            docs.append({**u, "id": str(uuid.uuid4())})
+        await db.units.insert_many(docs)
+        logger.info(f"Seeded {len(docs)} units")
+
+@app.on_event("startup")
+async def on_startup():
+    await db.users.create_index("email", unique=True)
+    await db.units.create_index("slug", unique=True)
+    await seed_admin()
+    await seed_units()
+
+@app.on_event("shutdown")
+async def on_shutdown():
+    client.close()
+
+# ---------- Mount ----------
+app.include_router(api)
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=[os.environ.get("FRONTEND_URL", "*")],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
